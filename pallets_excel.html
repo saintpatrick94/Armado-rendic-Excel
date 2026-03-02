@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>Organizador de Pallets con Excel</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+body { font-family: Arial; margin: 20px; }
+table { border-collapse: collapse; width: 100%; margin-bottom: 20px; }
+th, td { border: 1px solid #ccc; padding: 6px; text-align: center; }
+button { padding: 8px 12px; margin: 5px; }
+input { width: 100%; }
+</style>
+</head>
+<body>
+
+<h2>Organizador de Pallets (Carga desde Excel)</h2>
+
+<input type="file" id="fileInput" accept=".xlsx,.xls">
+<button onclick="cargarExcel()">Cargar Excel</button>
+<button onclick="calcular()">Calcular</button>
+
+<table id="tabla">
+<thead>
+<tr>
+<th>Material</th>
+<th>Cajas</th>
+<th>Pilas</th>
+<th>Pallets completos</th>
+<th>Pilas sobrantes</th>
+</tr>
+</thead>
+<tbody></tbody>
+</table>
+
+<h3 id="total"></h3>
+<h3>Pallets mixtos</h3>
+<div id="mixtos"></div>
+
+<script>
+const cajasPorPila = 6;
+const pilasPorPallet = 6;
+const maxCodigosPorPallet = 4;
+
+function agregarFila(material, cajas) {
+    let tabla = document.querySelector("#tabla tbody");
+    let fila = tabla.insertRow();
+
+    fila.innerHTML = `
+        <td class="material">${material}</td>
+        <td class="cajas">${cajas}</td>
+        <td class="pilas">-</td>
+        <td class="pallets">-</td>
+        <td class="sobrantes">-</td>
+    `;
+}
+
+function cargarExcel() {
+    let input = document.getElementById("fileInput");
+    let file = input.files[0];
+    if (!file) {
+        alert("Seleccione un archivo Excel");
+        return;
+    }
+
+    let reader = new FileReader();
+
+    reader.onload = function(e) {
+        let data = new Uint8Array(e.target.result);
+        let workbook = XLSX.read(data, {type: 'array'});
+        let hoja = workbook.Sheets[workbook.SheetNames[0]];
+        let json = XLSX.utils.sheet_to_json(hoja, {header:1});
+
+        let tbody = document.querySelector("#tabla tbody");
+        tbody.innerHTML = "";
+
+        // Desde fila 2 (índice 1)
+        for (let i = 1; i < json.length; i++) {
+            let material = json[i][0];
+            let cantidad = json[i][1];
+
+            if (material && cantidad) {
+                agregarFila(material, cantidad);
+            }
+        }
+    };
+
+    reader.readAsArrayBuffer(file);
+}
+
+function calcular() {
+    let filas = document.querySelectorAll("#tabla tbody tr");
+    let totalPallets = 0;
+    let sobrantesLista = [];
+
+    filas.forEach(fila => {
+        let material = fila.querySelector(".material").innerText;
+        let cajas = parseInt(fila.querySelector(".cajas").innerText) || 0;
+
+        let pilas = Math.ceil(cajas / cajasPorPila);
+        let pallets = Math.floor(pilas / pilasPorPallet);
+        let sobrantes = pilas % pilasPorPallet;
+
+        fila.querySelector(".pilas").innerText = pilas;
+        fila.querySelector(".pallets").innerText = pallets;
+        fila.querySelector(".sobrantes").innerText = sobrantes;
+
+        totalPallets += pallets;
+
+        if (sobrantes > 0) {
+            sobrantesLista.push({ material: material, pilas: sobrantes });
+        }
+    });
+
+    organizarMixtos(sobrantesLista, totalPallets);
+}
+
+function organizarMixtos(lista, palletsCompletos) {
+    let resultado = [];
+    let palletNum = 1;
+    let totalMixtos = 0;
+
+    let sobrantes = JSON.parse(JSON.stringify(lista));
+
+    while (sobrantes.length > 0) {
+        let capacidad = pilasPorPallet;
+        let codigosUsados = 0;
+        let pallet = {};
+
+        for (let i = 0; i < sobrantes.length && capacidad > 0; i++) {
+            if (codigosUsados >= maxCodigosPorPallet) break;
+
+            let item = sobrantes[i];
+            if (item.pilas > 0) {
+                let tomar = Math.min(item.pilas, capacidad);
+
+                pallet[item.material] = (pallet[item.material] || 0) + tomar;
+
+                item.pilas -= tomar;
+                capacidad -= tomar;
+                codigosUsados++;
+            }
+        }
+
+        sobrantes = sobrantes.filter(i => i.pilas > 0);
+
+        resultado.push({ numero: palletNum++, contenido: pallet });
+        totalMixtos++;
+    }
+
+    mostrarMixtos(resultado);
+
+    document.getElementById("total").innerText =
+        "Pallets completos: " + palletsCompletos +
+        " | Pallets mixtos: " + totalMixtos +
+        " | Total general: " + (palletsCompletos + totalMixtos);
+}
+
+function mostrarMixtos(pallets) {
+    let div = document.getElementById("mixtos");
+    div.innerHTML = "";
+
+    if (pallets.length === 0) {
+        div.innerHTML = "No hay pallets mixtos.";
+        return;
+    }
+
+    pallets.forEach(p => {
+        let texto = `<b>Pallet Mixto ${p.numero}:</b> `;
+        let partes = [];
+
+        for (let mat in p.contenido) {
+            partes.push(mat + " (" + p.contenido[mat] + " pilas)");
+        }
+
+        texto += partes.join(", ");
+        div.innerHTML += texto + "<br>";
+    });
+}
+</script>
+
+</body>
+</html>
